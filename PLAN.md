@@ -151,11 +151,54 @@ Diperbaiki dengan memisahkan resume ke dalam try-catch sendiri, lalu selalu menj
 
 ---
 
+### Bug 9 — Task Manager menampilkan "XMRig" walau file sudah di-rename
+
+Nama file `winsupport.exe` tidak cukup. XMRig menyimpan string `XMRig` di dalam
+binary-nya sendiri (untuk judul console dan info versi), dan Task Manager modern
+membaca metadata internal itu, bukan hanya nama file.
+
+Ditemukan **4 kemunculan** `XMRig` di section `.rdata`, semuanya string yang
+dipakai untuk tampilan:
+
+| Offset | Isi | RVA |
+|--------|-----|-----|
+| `0x006DC080` | `XMRig 6.21.3` | `0x6DD280` |
+| `0x006DDDC0` | `XMRig 6.21.3` | `0x6DEFC0` |
+| `0x006DA8D4` | `XMRig` | `0x6DBAD4` |
+| `0x00732B22` | `XMRig` | `0x733D22` |
+
+**Percobaan pertama gagal:** pengganti `WinSys` (6 byte) untuk `XMRig` (5 byte)
+menggeser seluruh isi file, ukuran berubah dari 9.492.992 menjadi 9.492.996 byte.
+PE seperti itu bisa rusak.
+
+**Perbaikan:** pengganti wajib **sama panjang**. Dipakai `WnSvc` (5 byte):
+
+```
+size asli  : 9492992
+size hasil : 9492992   (identik)
+sha256 asli : 2025f4fe930440da147eecd24a368d3a2f3c1883c499186eb429e9d662c90fda
+sha256 patch: 7bdf3a7524b6900a0e9f279cdcd26efa9f018ae7e2890ebafd1322612ed683cb
+```
+
+Setelah patch, `strings` mengembalikan 0 kemunculan `XMRig` dan 4 kemunculan
+`WnSvc`, dan binary tetap terdeteksi sebagai `PE32+ executable, 11 sections`.
+
+---
+
 ## 5. Hasil Verifikasi
 
 ### 5.1 Mining terbukti bekerja
 
-Dari `miner.log` hasil eksekusi nyata:
+Setelah patch label produk diterapkan, `miner.log` mencatat:
+
+```
+ * ABOUT        WnSvc/6.21.3 gcc/13.2.0 (built for Windows x86-64, 64 bit)
+net    use pool gulf.moneroocean.stream:443 TLSv1.3 139.99.69.109
+cpu    READY threads 1/1 (1) huge pages 0% 0/1 memory 2048 KB (1 ms)
+miner  speed 10s/60s/15m 296.4 n/a n/a H/s max 304.6 H/s
+```
+
+Dari `miner.log` sesi sebelumnya:
 
 ```
 net    use pool gulf.moneroocean.stream:443 TLSv1.3 139.99.69.109
@@ -175,7 +218,29 @@ state setelah SIGCONT: S (S = sleeping/running)
 PASS: mekanisme pause/resume berfungsi
 ```
 
-### 5.3 Uninstaller Windows terbukti bersih
+### 5.3 Pipeline install + patch terbukti konsisten
+
+Tes berulang pada alur lengkap `MinerHost.exe`: unduh, ekstrak, patch label,
+install, jalankan miner.
+
+```
+RUN 1: 9/9    RUN 2: 9/9    RUN 3: 13/13
+```
+
+Run 3 menguji sampai tahap mining sungguhan:
+
+```
+PASS  pool TLS 443
+PASS  threads ready
+PASS  hashrate nyata          speed 10s/60s/15m 296.4 H/s max 304.6 H/s
+PASS  ABOUT WnSvc
+```
+
+Yang diperiksa tiap run: unduhan, ekstraksi, jumlah label dipatch (4), instalasi,
+nama worker dari worker.txt, miner start, `XMRig` sisa 0, `WnSvc` ada, ukuran
+binary tetap 9.492.992 byte.
+
+### 5.4 Uninstaller Windows terbukti bersih
 
 Diuji pada sandbox dengan struktur folder tiruan, 3 kali berturut-turut:
 
@@ -186,7 +251,7 @@ TOTAL: 18/18
 
 Yang diperiksa: verdict BERSIH, folder terhapus, `winsupport.exe` hilang, `miner.log` hilang, temp zip dibersihkan, tanpa error resume proses.
 
-### 5.4 Parse PowerShell
+### 5.5 Parse PowerShell
 
 ```
 PARSE OK - 0 syntax errors

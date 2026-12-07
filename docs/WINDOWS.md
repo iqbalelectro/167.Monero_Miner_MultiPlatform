@@ -151,6 +151,49 @@ Worker muncul setelah **10-15 menit** share pertama terkirim.
 
 ---
 
+## Label Produk di Task Manager
+
+XMRig menyimpan nama produknya sendiri di dalam binary. Windows 10/11 membaca
+metadata itu, sehingga Task Manager bisa menampilkan **"XMRig"** meskipun nama
+file-nya sudah `winsupport.exe`.
+
+`MinerHost.exe` mengganti label tersebut otomatis saat instalasi:
+
+```
+label produk di dalam binary diganti: 4 kemunculan
+```
+
+Yang diganti adalah kemunculan **`XMRig`** menjadi **`WnSvc`**, keduanya 5 byte,
+sehingga ukuran file dan seluruh offset PE tidak berubah:
+
+| Sebelum | Sesudah |
+|---------|---------|
+| `XMRig` | `WnSvc` |
+| `XMRig 6.21.3` | `WnSvc 6.21.3` |
+
+Setelah patch, di `miner.log` muncul:
+
+```
+ * ABOUT        WnSvc/6.21.3 gcc/13.2.0 (built for Windows x86-64, 64 bit)
+```
+
+Verifikasi binary hasil instalasi:
+
+```powershell
+$path = "$env:LOCALAPPDATA\Microsoft\Windows\KernelSupport\winsupport.exe"
+(Get-Item $path).Length          # harus 9492992
+Select-String -Path $path -Pattern "XMRig" -Encoding ascii   # harus kosong
+```
+
+Kalau patch gagal karena sebab apa pun, mining **tetap berjalan** — nama produk
+hanya kosmetik. Kegagalan dicatat di `winmine.log`:
+
+```
+patch label produk gagal (...), miner tetap dipakai apa adanya
+```
+
+---
+
 ## Pause Otomatis
 
 Host memantau input lewat Win32 `GetLastInputInfo`:
