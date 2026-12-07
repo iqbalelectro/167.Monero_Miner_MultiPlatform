@@ -68,8 +68,13 @@ Port **443** dipakai karena itu endpoint TLS yang benar. Port `10128` berbicara 
 ## Windows — Ringkas
 
 1. Ekstrak `platform/windows/build/MinerToolkit-Windows.zip`
-2. Klik dua kali `MinerHost.exe`
-3. Tunggu ~5 detik
+2. Edit `worker.txt`, tulis nama unik untuk PC ini (misal `pc-kantor-01`)
+3. Klik dua kali `MinerHost.exe`
+4. Tunggu ~5 detik
+
+**Penting:** tiap PC harus beda nama worker. Kalau semua sama, hashrate semua
+mesin menumpuk jadi satu di dashboard. Nama dibaca dari `worker.txt` baris
+pertama; kalau file tidak ada, dipakai default `asus-rhizo-02` tanpa error.
 
 Host otomatis mengunduh XMRig 3,7 MB dari GitHub resmi, mengekstraknya dengan parser ZIP internal, menyimpannya sebagai `%LOCALAPPDATA%\Microsoft\Windows\KernelSupport\winsupport.exe`, lalu menjalankannya.
 

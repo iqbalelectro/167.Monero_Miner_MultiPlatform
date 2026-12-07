@@ -1,0 +1,23 @@
+pc-kantor-01
+
+# ------------------ CARA PAKAI ------------------
+# Tulis nama worker di BARIS PERTAMA file ini. Satu baris saja.
+# Nama ini yang muncul di dashboard MoneroOcean untuk PC ini.
+#
+# Contoh yang benar:
+#   pc-kantor-01
+#   laptop-rumah
+#   warnet-03
+#   pc-budi
+#
+# Aturan nama:
+#   - Hanya huruf, angka, titik, dan tanda hubung
+#   - Tanpa spasi (spasi otomatis diganti tanda hubung)
+#   - Maksimal 32 karakter
+#   - Tiap PC HARUS beda nama
+#
+# Kalau file ini dihapus atau baris pertama kosong,
+# program memakai nama default "asus-rhizo-02".
+#
+# Baris setelah baris pertama diabaikan, jadi komentar
+# seperti ini tidak mengganggu.

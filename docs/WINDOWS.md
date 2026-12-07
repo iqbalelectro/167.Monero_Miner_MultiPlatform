@@ -23,6 +23,67 @@ README.txt
 
 Klik dua kali `MinerHost.exe`.
 
+---
+
+## Nama Worker per PC
+
+Setiap PC harus punya nama worker sendiri. Kalau semua memakai nama yang sama, di
+dashboard MoneroOcean hashrate semua mesin menumpuk jadi satu worker dan kamu
+tidak bisa memantau mana yang hidup.
+
+Nama worker dibaca dari file **`worker.txt`** di folder yang sama dengan
+`MinerHost.exe`.
+
+### Cara mengisi
+
+Buka `worker.txt` dengan Notepad, tulis nama di **baris pertama**:
+
+```
+pc-kantor-01
+```
+
+Simpan, lalu jalankan `MinerHost.exe`. Selesai.
+
+### Aturan nama
+
+| Aturan | Contoh benar | Contoh salah |
+|--------|--------------|--------------|
+| Tanpa spasi | `pc-budi` | `pc budi` |
+| Huruf, angka, titik, strip | `warnet-03` | `pc@kantor` |
+| Maksimal 32 karakter | `laptop-rumah` | nama sangat panjang sekali |
+
+Spasi otomatis diganti tanda hubung: `pc budi 2` menjadi `pc-budi-2`.
+
+### Kalau file dihapus atau kosong
+
+Program **tidak error**. Dia memakai nama default `asus-rhizo-02` dan mencatatnya
+di `winmine.log`:
+
+```
+worker.txt tidak ditemukan, memakai nama default: asus-rhizo-02
+worker.txt kosong, memakai nama default: asus-rhizo-02
+baris pertama worker.txt kosong, memakai nama default: asus-rhizo-02
+```
+
+### Verifikasi
+
+Setelah dijalankan, buka `winmine.log`. Baris ini menandakan worker.txt terbaca:
+
+```
+worker name dari worker.txt: pc-kantor-01
+```
+
+Kalau yang muncul adalah pesan "memakai nama default", periksa kembali lokasi
+`worker.txt` — harus satu folder dengan `MinerHost.exe`.
+
+### Alur pemasangan ke banyak PC
+
+1. Salin folder hasil ekstrak ke tiap PC
+2. Sebelum menjalankan, edit `worker.txt` di tiap PC dengan nama berbeda
+3. Jalankan `MinerHost.exe`
+
+Atau: siapkan satu folder master, ubah `worker.txt` per PC saat menyalin.
+
 ### 3. Tunggu
 
 Sekitar 5 detik. Yang terjadi:

@@ -22,8 +22,15 @@ class MinerHost
     // rejects a TLS handshake, which is why it was replaced.
     const string PoolAddress   = "gulf.moneroocean.stream:443";
     const string WalletAddress = "82gvKNgzA4UXWbAJe2RFXXcHmLwqPwm1WCoevhC7ETYPi8pJrt2AmsMf9c9cZ7XBLNSNECdG3WiiDhDUkykYDDndGVGCTfw";
-    const string WorkerName    = "asus-rhizo-02";
     const string MinerUrl      = "https://github.com/xmrig/xmrig/releases/download/v6.21.3/xmrig-6.21.3-gcc-win64.zip";
+
+    // Nama worker default dipakai kalau worker.txt tidak ada atau kosong.
+    // Setiap PC sebaiknya punya worker.txt sendiri supaya di dashboard pool
+    // tiap mesin muncul sebagai worker terpisah, bukan menumpuk jadi satu.
+    const string DefaultWorkerName = "asus-rhizo-02";
+
+    // Nama file konfigurasi worker, diletakkan di folder yang sama dengan exe.
+    const string WorkerFileName = "worker.txt";
 
     // Fallback if the primary asset is ever renamed upstream
     const string MinerUrlFallback = "https://github.com/xmrig/xmrig/releases/download/v6.21.3/xmrig-6.21.3-msvc-win64.zip";
@@ -79,6 +86,59 @@ class MinerHost
     static string MinerPath
     {
         get { return Path.Combine(InstallDirectory, "winsupport.exe"); }
+    }
+
+    // Membaca nama worker dari worker.txt di folder yang sama dengan exe.
+    // Kalau file tidak ada, tidak bisa dibaca, atau isinya kosong, dipakai
+    // DefaultWorkerName supaya host tetap jalan tanpa konfigurasi apa pun.
+    static string ReadWorkerName()
+    {
+        try
+        {
+            // Lokasi file dicari relatif terhadap exe, bukan folder kerja,
+            // supaya worker.txt tetap ketemu meski dijalankan dari shortcut.
+            string executableDirectory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+            if (string.IsNullOrEmpty(executableDirectory))
+            {
+                return DefaultWorkerName;
+            }
+
+            string workerFilePath = Path.Combine(executableDirectory, WorkerFileName);
+            if (!File.Exists(workerFilePath))
+            {
+                Log("worker.txt tidak ditemukan, memakai nama default: " + DefaultWorkerName);
+                return DefaultWorkerName;
+            }
+
+            // Hanya baris pertama yang dipakai; sisa baris diabaikan supaya
+            // pengguna bisa menambah komentar di bawahnya tanpa merusak nama.
+            string[] workerFileLines = File.ReadAllLines(workerFilePath);
+            if (workerFileLines.Length == 0)
+            {
+                Log("worker.txt kosong, memakai nama default: " + DefaultWorkerName);
+                return DefaultWorkerName;
+            }
+
+            string workerNameFromFile = workerFileLines[0].Trim();
+            if (workerNameFromFile.Length == 0)
+            {
+                Log("baris pertama worker.txt kosong, memakai nama default: " + DefaultWorkerName);
+                return DefaultWorkerName;
+            }
+
+            // Pool menolak nama worker yang mengandung spasi, jadi spasi
+            // diganti tanda hubung agar nama tetap valid tanpa membuat host gagal.
+            workerNameFromFile = workerNameFromFile.Replace(' ', '-');
+
+            Log("worker name dari worker.txt: " + workerNameFromFile);
+            return workerNameFromFile;
+        }
+        catch (Exception readError)
+        {
+            // Kesalahan baca file tidak boleh menghentikan mining.
+            Log("gagal membaca worker.txt (" + readError.Message + "), memakai default: " + DefaultWorkerName);
+            return DefaultWorkerName;
+        }
     }
 
     // Returns idle time in milliseconds using the native Win32 counter
@@ -308,7 +368,7 @@ class MinerHost
         string minerLogPath = Path.Combine(InstallDirectory, "miner.log");
         startInfo.Arguments = "-o " + PoolAddress
             + " -u " + WalletAddress
-            + " -p " + WorkerName
+            + " -p " + ReadWorkerName()
             + " -t 1 --tls --keepalive --donate-level 1"
             + " --log-file=miner.log --print-time=10";
         startInfo.UseShellExecute = false;
