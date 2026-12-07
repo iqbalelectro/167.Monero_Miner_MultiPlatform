@@ -179,7 +179,7 @@ TOTAL: 18/18
 ## Batasan yang Diketahui
 
 - **Wine tidak stabil untuk XMRig.** Pengujian Windows dilakukan di Linux memakai Wine 10.0; pada sebagian eksekusi XMRig hang saat init. Di Windows asli kondisi ini tidak ditemukan.
-- **Ambang pause 5 menit.** Setelah input berhenti, miner tetap pause sampai 5 menit penuh. Disengaja, bukan bug.
+- **Ambang pause 1,5 menit.** Setelah input berhenti, miner tetap pause sampai 1,5 menit penuh. Disengaja, bukan bug.
 - **Keyboard ikut terdeteksi.** Windows memakai `GetLastInputInfo` yang menghitung semua input termasuk tombol keyboard. Linux membaca `/dev/input/event*` yang juga mencakup keyboard dan mouse.
 - **Kernel module Linux bukan rootkit.** `at24.c` adalah contoh modul yang menyamar sebagai driver EEPROM; tidak dipakai oleh supervisor miner. Disertakan hanya sebagai referensi teknis.
 - **Wave tidak bisa diakses tanpa root.** User biasa tidak bisa membaca `/dev/input/event*`; supervisor fallback ke load average bila akses ditolak.

@@ -185,6 +185,41 @@ Setelah patch, `strings` mengembalikan 0 kemunculan `XMRig` dan 4 kemunculan
 
 ---
 
+### Bug 10 — Dua pengukur waktu membuat jeda jadi dobel
+
+Logika pause versi awal memakai **dua sumber waktu berbeda** untuk satu keputusan:
+
+```csharp
+int idleMilliseconds = IdleTimeMilliseconds();        // dari GetLastInputInfo
+double idleSeconds = (DateTime.UtcNow - lastActivityTime).TotalSeconds;
+```
+
+`lastActivityTime` hanya diperbarui ketika loop melihat user aktif. Akibatnya
+resume menunggu **dua syarat berurutan**:
+
+1. `idleMilliseconds` melewati ambang (5 menit)
+2. lalu `idleSeconds` juga harus melewati ambang (5 menit lagi)
+
+Total jeda aktual menjadi **~10 menit**, bukan 5 menit seperti yang tertulis
+di konstanta.
+
+**Perbaikan:** `lastActivityTime` dan `idleSeconds` dihapus. Keputusan pause dan
+resume sekarang hanya memakai `IdleTimeMilliseconds()` — satu sumber kebenaran.
+
+Ambang juga diturunkan dari 5 menit ke **1,5 menit** (90.000 ms) dan interval
+polling dari 5 detik ke **1 detik**.
+
+Diverifikasi lewat `winmine.log`:
+
+```
+22:00:38  ada input, miner dipause (idle 8430 ms)
+22:02:00  idle 90 detik, miner dilanjutkan
+```
+
+Jarak pause ke resume = 82 detik, sesuai 1,5 menit.
+
+---
+
 ## 5. Hasil Verifikasi
 
 ### 5.1 Mining terbukti bekerja
@@ -268,21 +303,21 @@ Pengujian Windows dilakukan di Linux memakai Wine 10.0 + wine-mono 9.4. Pada seb
 
 Ini sifat Wine, bukan kesalahan kode. Pada 4 sesi lain, eksekusi penuh berhasil sampai `accepted`.
 
-### 6.2 Ambang pause 5 menit
+### 6.2 Ambang pause 1,5 menit
 
-Setelah pengguna berhenti memberi input, miner tetap pause sampai 5 menit penuh. Ini perilaku yang disengaja.
+Setelah pengguna berhenti memberi input, miner tetap pause sampai 1,5 menit penuh. Ini perilaku yang disengaja.
 
 Parameter yang bisa diubah:
 
 ```csharp
 // Windows
-const int ResumeIdleMilliseconds = 300000;  // 5 menit
-const int PollIntervalMilliseconds = 5000;  // 5 detik
+const int ResumeIdleMilliseconds = 90000;   // 1,5 menit
+const int PollIntervalMilliseconds = 1000;  // 1 detik
 ```
 
 ```python
 # Linux
-RESUME_IDLE_SECONDS = 300
+RESUME_IDLE_SECONDS = 90
 ACTIVITY_POLL_SECONDS = 15
 ```
 

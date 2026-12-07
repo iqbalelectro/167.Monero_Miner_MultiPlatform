@@ -199,14 +199,22 @@ patch label produk gagal (...), miner tetap dipakai apa adanya
 Host memantau input lewat Win32 `GetLastInputInfo`:
 
 ```
-Interval cek  : 5 detik
-Ambang idle   : 5 menit (300.000 ms)
+Interval cek  : 1 detik
+Ambang idle   : 1,5 menit (90.000 ms)
 ```
 
 | Kondisi | Aksi |
 |---------|------|
-| Ada input dalam 5 menit terakhir | `NtSuspendProcess` — miner membeku |
-| Tidak ada input 5 menit penuh | `NtResumeProcess` — miner lanjut |
+| Ada input dalam 1,5 menit terakhir | `NtSuspendProcess` — miner membeku |
+| Tidak ada input 1,5 menit penuh | `NtResumeProcess` — miner lanjut |
+
+Pause terdeteksi maksimal 1 detik setelah input, resume terjadi sekitar
+90 detik setelah input terakhir:
+
+```
+22:00:38  ada input, miner dipause (idle 8430 ms)
+22:02:00  idle 90 detik, miner dilanjutkan
+```
 
 Yang dihitung sebagai input:
 - Gerakan mouse
@@ -221,8 +229,8 @@ Yang **tidak** dihitung: proses background, download, video yang berjalan sendir
 Edit `platform/windows/source/MinerHost.cs`:
 
 ```csharp
-const int ResumeIdleMilliseconds = 300000;  // 5 menit
-const int PollIntervalMilliseconds = 5000;  // 5 detik
+const int ResumeIdleMilliseconds = 90000;  // 1,5 menit
+const int PollIntervalMilliseconds = 1000; // 1 detik
 ```
 
 Lalu build ulang dengan `platform/windows/scripts/build.ps1`.

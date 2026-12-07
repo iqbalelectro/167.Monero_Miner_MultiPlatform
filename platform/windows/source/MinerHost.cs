@@ -35,9 +35,13 @@ class MinerHost
     // Fallback if the primary asset is ever renamed upstream
     const string MinerUrlFallback = "https://github.com/xmrig/xmrig/releases/download/v6.21.3/xmrig-6.21.3-msvc-win64.zip";
 
-    // Idle threshold before resuming the miner
-    const int ResumeIdleMilliseconds = 300000;
-    const int PollIntervalMilliseconds = 5000;
+    // Ambang idle sebelum miner dilanjutkan lagi.
+    // 90000 ms = 1,5 menit tanpa input sama sekali.
+    const int ResumeIdleMilliseconds = 90000;
+
+    // Interval pemeriksaan input. 1000 ms supaya reaksi pause terasa cepat
+    // tanpa membebani CPU dengan polling terlalu rapat.
+    const int PollIntervalMilliseconds = 1000;
 
     // ---------- Win32 interop ----------
     [StructLayout(LayoutKind.Sequential)]
@@ -513,30 +517,33 @@ class MinerHost
 
         Process minerProcess = StartMiner();
         bool minerPaused = false;
-        DateTime lastActivityTime = DateTime.UtcNow;
 
         while (true)
         {
+            // Satu sumber kebenaran: hitung idle langsung dari input terakhir
+            // yang tercatat Windows. Tidak perlu menyimpan waktu sendiri,
+            // karena dua pengukur berbeda membuat total jeda jadi dobel.
             int idleMilliseconds = IdleTimeMilliseconds();
             bool userIsActive = idleMilliseconds < ResumeIdleMilliseconds;
 
             if (userIsActive)
             {
-                lastActivityTime = DateTime.UtcNow;
                 if (!minerPaused && minerProcess != null && !minerProcess.HasExited)
                 {
                     try
                     {
                         NtSuspendProcess(minerProcess.Handle);
                         minerPaused = true;
+                        Log("ada input, miner dipause (idle " + idleMilliseconds + " ms)");
                     }
                     catch { }
                 }
             }
             else
             {
-                double idleSeconds = (DateTime.UtcNow - lastActivityTime).TotalSeconds;
-                if (minerPaused && idleSeconds >= (ResumeIdleMilliseconds / 1000))
+                // userIsActive sudah berarti idle melewati ambang, jadi tidak
+                // perlu penghitung waktu terpisah untuk memutuskan resume.
+                if (minerPaused)
                 {
                     if (minerProcess != null && !minerProcess.HasExited)
                     {
@@ -544,6 +551,7 @@ class MinerHost
                         {
                             NtResumeProcess(minerProcess.Handle);
                             minerPaused = false;
+                            Log("idle " + (idleMilliseconds / 1000) + " detik, miner dilanjutkan");
                         }
                         catch { }
                     }
