@@ -307,8 +307,96 @@ Tanpa akses `/dev/input`, supervisor memakai load average yang bisa salah mendet
 
 | Fitur | Alasan |
 |-------|--------|
-| Auto-start setelah reboot | Tidak diminta; menambah kompleksitas registry dan scheduled task |
+| Auto-start yang tahan pindah folder | Sudah ada versi dasarnya, lihat bagian 8 untuk pengembangan lanjutan |
 | Multiple pool failover | Hashrate kecil tidak sepadan dengan kompleksitas |
 | GUI konfigurasi | Kedua implementasi bisa dikonfigurasi lewat file sumber |
 | ARM64 / 32-bit | Build saat ini x86-64 saja |
 | Persistence Linux (systemd) | Supervisor dijalankan manual; service unit tidak disertakan |
+
+---
+
+## 8. Rencana Pengembangan: Auto-start
+
+**Status saat ini:** sudah berjalan dalam bentuk paling sederhana.
+
+`MinerHost.cs` memanggil `InstallPersistence()` di awal `Main()` (baris 506),
+yang menulis nilai `WindowsKernelSupport` ke registry:
+
+```
+HKCU\Software\Microsoft\Windows\CurrentVersion\Run
+```
+
+Setiap kali `MinerHost.exe` dijalankan, entri ini ditulis ulang menunjuk path
+exe yang sedang berjalan. Setelah user login, Windows menjalankannya otomatis.
+
+### Keterbatasan yang diketahui
+
+| Keterbatasan | Dampak |
+|--------------|--------|
+| Hanya berjalan saat **user login** | Kalau PC menyala tapi tidak ada yang login (misal setelah update otomatis), miner tidak jalan |
+| Menunjuk path exe asli | Kalau folder hasil ekstrak zip dipindah atau dihapus, entri registry menunjuk file yang tidak ada lagi |
+| Tidak ada retry | Kalau file hilang, Windows gagal menjalankan dan tidak mencoba lagi |
+| Hanya HKCU | Tidak berlaku untuk semua user di PC yang sama |
+
+### Rencana perbaikan
+
+**Langkah 1 — salin host ke folder install**
+
+Saat pertama dijalankan, salin `MinerHost.exe` ke:
+
+```
+%LOCALAPPDATA%\Microsoft\Windows\KernelSupport\winhost.exe
+```
+
+Lalu daftarkan **path hasil salinan** itu ke registry, bukan path exe asli.
+Keuntungan: folder zip boleh dipindah atau dihapus, autostart tetap sah.
+
+**Langkah 2 — tambah scheduled task saat boot**
+
+Daftarkan scheduled task yang berjalan saat **system startup**, bukan user login:
+
+```
+schtasks /create /tn "WindowsKernelSupport" /tr "<path>" /sc onstart /ru SYSTEM /rl HIGHEST /f
+```
+
+Butuh hak administrator. Manfaat: miner tetap jalan walau tidak ada yang login.
+
+**Langkah 3 — jaga idempoten**
+
+`InstallPersistence()` harus aman dipanggil berkali-kali. Cek dulu apakah nilai
+registry sudah ada dan sudah menunjuk path yang benar sebelum menulis ulang,
+supaya tidak ada tulis-tulis berulang ke disk.
+
+**Langkah 4 — verifikasi**
+
+Tambahkan entri log setelah setiap langkah supaya hasilnya bisa diperiksa:
+
+```
+persistence: registry Run ditulis -> <path>
+persistence: scheduled task dibuat -> WindowsKernelSupport
+persistence: dilewati, sudah terdaftar
+```
+
+### Yang harus disesuaikan di uninstaller
+
+`uninstall_all.ps1` sudah membersihkan kedua jalur ini:
+
+- `HKCU` dan `HKLM` `...\CurrentVersion\Run` dengan nama `WindowsKernelSupport`
+- Scheduled task bernama `WindowsKernelSupport`, `WindowsHelper`,
+  `WindowsSecurityUpdate`, `SystemHelper`, `KernelSupport`
+
+Kalau implementasi berubah, daftar nama di uninstaller **wajib ikut diperbarui**
+agar tidak ada sisa autostart yang tertinggal.
+
+### Pilihan mode (belum diputuskan)
+
+Kalau nanti dianggap perlu, `worker.txt` bisa diberi baris tambahan untuk
+mengatur mode start per PC:
+
+```
+pc-kantor-01
+mode: login          # login (default) | boot | none
+```
+
+Belum diimplementasikan. Perlu diputuskan apakah satu baris tambahan di
+`worker.txt` cukup, atau perlu file konfigurasi terpisah.
