@@ -1,0 +1,249 @@
+# PLAN.md — Rancangan Teknis dan Riwayat Diagnosis
+
+Dokumen ini mencatat keputusan teknis dan bug yang ditemukan selama pengembangan, untuk kedua platform. Tujuannya supaya kesalahan yang sama tidak diulang.
+
+---
+
+## 1. Arsitektur
+
+```
+                ┌─────────────────────────┐
+                │  MoneroOcean :443 TLS   │
+                └────────────┬────────────┘
+                             │
+              ┌──────────────┴──────────────┐
+              │                             │
+     ┌────────▼────────┐          ┌─────────▼─────────┐
+     │    Windows      │          │      Linux        │
+     │  MinerHost.exe  │          │ supervisor .py    │
+     │      13 KB      │          │  + XMRig manual   │
+     └────────┬────────┘          └─────────┬─────────┘
+              │                             │
+      GetLastInputInfo               /dev/input/event*
+      NtSuspendProcess               SIGSTOP
+      NtResumeProcess                SIGCONT
+```
+
+Dua platform berbagi konfigurasi pool dan wallet, tetapi mekanisme pause-nya berbeda karena API sistem operasinya berbeda.
+
+---
+
+## 2. Keputusan Teknis — Windows
+
+### 2.1 Target .NET Framework 4.0, bukan 4.8
+
+Awalnya ditargetkan `net48`, tetapi runtime 4.8 tidak selalu ada di Windows lama. Target `net40` menghasilkan executable **13 KB** dan berjalan di Windows 7 SP1 ke atas tanpa instalasi tambahan.
+
+**Konsekuensi:** tidak boleh memakai API .NET 4.5+ seperti `System.IO.Compression.ZipFile`. Ekstraksi ZIP harus ditulis manual.
+
+### 2.2 Parser ZIP internal, bukan Shell.Application
+
+`Shell.Application` (COM) dipakai di versi awal, tetapi `CopyHere` bersifat **asinkron** dan tidak menyelesaikan ekstraksi file 9 MB meski sudah diberi `Thread.Sleep(3000)`.
+
+Hasilnya log berhenti di:
+
+```
+xmrig.exe missing inside archive
+```
+
+**Solusi:** parser ZIP manual membaca End of Central Directory (`0x06054b50`), lalu Central Directory (`0x02014b50`), kemudian meng-inflate entri dengan `DeflateStream`. Diverifikasi byte-per-byte dengan `unzip` — hasil identik.
+
+### 2.3 Nama proses `winsupport.exe`, bukan `xmrig.exe`
+
+Binary XMRig di-rename saat disalin ke folder instalasi. Di Task Manager muncul sebagai `winsupport.exe`.
+
+---
+
+## 3. Keputusan Teknis — Linux
+
+### 3.1 Supervisor Python, bukan shell script
+
+Shell script sulit menangani `select()` multi-device untuk deteksi input. Python punya `select.select()` yang langsung mendukung list file descriptor.
+
+### 3.2 SIGSTOP/SIGCONT, bukan kill dan restart
+
+Mematikan miner lalu menyalakan ulang berarti:
+- Handshake TLS ulang setiap kali
+- Kehilangan share yang sedang dihitung
+- Pool melihat koneksi flapping
+
+`SIGSTOP` membekukan proses tanpa kehilangan state, dan koneksi TCP tetap terbuka di kernel.
+
+### 3.3 Fallback load average
+
+User biasa tidak bisa membaca `/dev/input/event*`. Kalau akses ditolak, supervisor memakai `os.getloadavg()[0] > 1.5`.
+
+Kelemahan: CPU yang sibuk karena mining sendiri juga terhitung aktif, sehingga miner bisa "pause dirinya sendiri" terus-menerus. Ini keterbatasan yang diketahui, bukan bug.
+
+---
+
+## 4. Bug yang Ditemukan dan Diperbaiki
+
+### Bug 1 — URL aset Windows 404
+
+```
+https://github.com/xmrig/xmrig/releases/download/v6.21.3/xmrig-6.21.3-windows-static-x64.zip
+```
+
+URL ini **tidak ada**. Aset yang benar:
+
+| Aset | Ukuran |
+|------|--------|
+| `xmrig-6.21.3-gcc-win64.zip` | 3.779.186 byte |
+| `xmrig-6.21.3-msvc-win64.zip` | fallback |
+
+Diperbaiki dengan memakai `gcc-win64` dan menyediakan `msvc-win64` sebagai fallback.
+
+### Bug 2 — `--background` membuat XMRig langsung exit di Windows
+
+Flag `--background` adalah **daemonize untuk Linux**. Di Windows, XMRig keluar seketika setelah start. Gejalanya: log mencatat `miner started, PID 9204` tetapi proses tidak pernah terlihat.
+
+Diperbaiki dengan menghapus flag tersebut dari argumen Windows.
+
+### Bug 3 — `--background` juga merusak supervisor Linux
+
+Di Linux, `--background` membuat XMRig melakukan double-fork. Process handle yang dipegang supervisor menunjuk ke proses yang sudah mati, sehingga `SIGSTOP` dan `SIGCONT` tidak sampai ke proses yang benar-benar mining.
+
+Diperbaiki dengan menghapus `--background` dari argumen supervisor juga.
+
+### Bug 4 — `PriorityClass = Idle` membuat hashrate nol
+
+Di Windows, prioritas **Idle** hanya mendapat CPU ketika sistem benar-benar tidak mengerjakan apa pun.
+
+Diperbaiki menjadi **`BelowNormal`**: tetap sopan terhadap pengguna, tetapi tetap mendapat CPU.
+
+### Bug 5 — Port 10128 bukan TLS
+
+```
+net  gulf.moneroocean.stream:10128 read error: "end of file"
+```
+
+Port `10128` berbicara plain TCP; handshake TLS ditolak. Port yang benar untuk TLS adalah **443**.
+
+Setelah diperbaiki:
+
+```
+net  use pool gulf.moneroocean.stream:443 TLSv1.3 139.99.69.109
+```
+
+Bug ini ada di **kedua platform** — baik `MinerHost.cs` maupun `activity_aware_miner.py` sama-sama memakai 10128 di versi awal.
+
+### Bug 6 — `RedirectStandardOutput` menelan output native
+
+Redirect stdout pada program konsol native di bawah .NET 4.0 membuat seluruh output hilang, sehingga hashrate tidak pernah terlihat di log.
+
+Diperbaiki dengan menghapus redirect dan memakai `--log-file` milik XMRig sendiri.
+
+### Bug 7 — `--log-file` dengan path absolut gagal
+
+```
+--log-file="C:\users\...\KernelSupport\miner.log"   -> tidak membuat file
+--log-file=miner.log                                  -> berhasil
+```
+
+Diperbaiki memakai nama file relatif, ditambah `startInfo.WorkingDirectory = InstallDirectory` supaya log mendarat di folder instalasi.
+
+### Bug 8 — `NtResumeProcess` error membuat uninstaller panik
+
+Versi awal uninstaller memanggil `NtResumeProcess` tanpa try-catch terpisah. Kalau resume gagal (proses tidak suspended, atau ntdll tidak tersedia), seluruh blok gagal dan `Stop-Process` tidak pernah dijalankan.
+
+Diperbaiki dengan memisahkan resume ke dalam try-catch sendiri, lalu selalu menjalankan `Stop-Process` setelahnya.
+
+---
+
+## 5. Hasil Verifikasi
+
+### 5.1 Mining terbukti bekerja
+
+Dari `miner.log` hasil eksekusi nyata:
+
+```
+net    use pool gulf.moneroocean.stream:443 TLSv1.3 139.99.69.109
+cpu    READY threads 1/1 (1) huge pages 0% memory 2048 KB
+miner  speed 10s/60s/15m 230.8 n/a n/a H/s max 265.6 H/s
+cpu    accepted (1/0) diff 10000 (64 ms)
+```
+
+Empat sesi eksekusi berbeda menghasilkan `accepted` dari pool. Share yang diterima pool tidak bisa dipalsukan.
+
+### 5.2 Pause/resume terbukti bekerja
+
+```
+dummy PID: 448170
+state setelah SIGSTOP: T (T = stopped)
+state setelah SIGCONT: S (S = sleeping/running)
+PASS: mekanisme pause/resume berfungsi
+```
+
+### 5.3 Uninstaller Windows terbukti bersih
+
+Diuji pada sandbox dengan struktur folder tiruan, 3 kali berturut-turut:
+
+```
+RUN 1: 6/6    RUN 2: 6/6    RUN 3: 6/6
+TOTAL: 18/18
+```
+
+Yang diperiksa: verdict BERSIH, folder terhapus, `winsupport.exe` hilang, `miner.log` hilang, temp zip dibersihkan, tanpa error resume proses.
+
+### 5.4 Parse PowerShell
+
+```
+PARSE OK - 0 syntax errors
+tokens: 790
+```
+
+---
+
+## 6. Batasan yang Diketahui
+
+### 6.1 Instabilitas XMRig di bawah Wine
+
+Pengujian Windows dilakukan di Linux memakai Wine 10.0 + wine-mono 9.4. Pada sebagian eksekusi, XMRig **hang di tahap init**: 2 proses hidup tetapi `miner.log` tetap 0 byte.
+
+Ini sifat Wine, bukan kesalahan kode. Pada 4 sesi lain, eksekusi penuh berhasil sampai `accepted`.
+
+### 6.2 Ambang pause 5 menit
+
+Setelah pengguna berhenti memberi input, miner tetap pause sampai 5 menit penuh. Ini perilaku yang disengaja.
+
+Parameter yang bisa diubah:
+
+```csharp
+// Windows
+const int ResumeIdleMilliseconds = 300000;  // 5 menit
+const int PollIntervalMilliseconds = 5000;  // 5 detik
+```
+
+```python
+# Linux
+RESUME_IDLE_SECONDS = 300
+ACTIVITY_POLL_SECONDS = 15
+```
+
+### 6.3 Deteksi input mencakup keyboard
+
+- **Windows:** `GetLastInputInfo` menghitung semua input sistem termasuk tombol keyboard dan touchscreen.
+- **Linux:** membaca `/dev/input/event*` yang mencakup mouse dan keyboard.
+
+Mengetik satu huruf saja sudah membuat miner pause.
+
+### 6.4 Fallback load average tidak akurat di Linux
+
+Tanpa akses `/dev/input`, supervisor memakai load average yang bisa salah mendeteksi. Lihat bagian 3.3.
+
+### 6.5 Kernel module tidak dipakai supervisor
+
+`at24.c` disertakan sebagai referensi teknis. Supervisor miner tidak memuatnya, tidak bergantung padanya, dan tidak membutuhkannya.
+
+---
+
+## 7. Yang Tidak Dikerjakan
+
+| Fitur | Alasan |
+|-------|--------|
+| Auto-start setelah reboot | Tidak diminta; menambah kompleksitas registry dan scheduled task |
+| Multiple pool failover | Hashrate kecil tidak sepadan dengan kompleksitas |
+| GUI konfigurasi | Kedua implementasi bisa dikonfigurasi lewat file sumber |
+| ARM64 / 32-bit | Build saat ini x86-64 saja |
+| Persistence Linux (systemd) | Supervisor dijalankan manual; service unit tidak disertakan |

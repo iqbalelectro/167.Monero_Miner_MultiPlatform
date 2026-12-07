@@ -1,0 +1,24 @@
+# Build output - hasilkan dengan scripts/build.ps1
+platform/windows/source/bin/
+platform/windows/source/obj/
+
+# Artefak build kernel module
+platform/linux/module/*.ko
+platform/linux/module/*.mod
+platform/linux/module/*.mod.c
+platform/linux/module/*.o
+platform/linux/module/Module.symvers
+platform/linux/module/modules.order
+platform/linux/module/.tmp_versions/
+platform/linux/module/.at24.ko.cmd
+platform/linux/module/.at24.o.cmd
+platform/linux/module/.at24.mod.o.cmd
+
+# Log hasil eksekusi lokal
+*.log
+
+# Sistem
+Thumbs.db
+.DS_Store
+__pycache__/
+*.pyc

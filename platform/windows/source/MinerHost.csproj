@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net40</TargetFramework>
+    <Nullable>disable</Nullable>
+    <AssemblyName>MinerHost</AssemblyName>
+    <LangVersion>7.3</LangVersion>
+    <NoWarn>CA1416;SYSLIB0014</NoWarn>
+    <DebugType>none</DebugType>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+</Project>

