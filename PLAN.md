@@ -306,6 +306,48 @@ worker.txt, miner start, `XMRig` bersih, `WnSvc` ada, ukuran tetap 9.492.992 byt
 
 ---
 
+### Bug 13 — Task Manager membaca VERSIONINFO, bukan string ASCII
+
+Patch pertama hanya mengganti `XMRig` bentuk **ASCII** (4 kemunculan). Hasilnya
+`strings` bersih, tetapi Task Manager **tetap** menampilkan `XMRig Miner`.
+
+Penyebabnya: Task Manager tab Processes tidak membaca nama file, melainkan
+**VERSIONINFO resource di section `.rsrc`** yang disimpan sebagai **UTF-16**.
+
+Isi resource asli:
+
+| Field | Nilai |
+|-------|-------|
+| FileDescription | `XMRig miner` |
+| ProductName | `XMRig` |
+| CompanyName | `www.xmrig.com` |
+| OriginalFilename | `xmrig.exe` |
+| LegalCopyright | `Copyright (C) 2016-2024 xmrig.com` |
+
+**Perbaikan:** patch sekarang menangani dua bentuk sekaligus, masing-masing
+dengan pengganti sepanjang sama:
+
+| Field | Sebelum | Sesudah | Panjang |
+|-------|---------|---------|---------|
+| FileDescription | `XMRig miner` | `WindowsHost` | 11 |
+| ProductName | `XMRig` | `WinSv` | 5 |
+| CompanyName | `www.xmrig.com` | `microsoft.com` | 13 |
+| OriginalFilename | `xmrig.exe` | `winsvc.ex` | 9 |
+| LegalCopyright | `Copyright (C) 2016-2024 xmrig.com` | `Copyright (C) 2026 Windows System` | 33 |
+
+Verifikasi setelah patch pada instalasi dari nol:
+
+```
+ASCII  'XMRig' : 0
+UTF-16 'XMRig' : 0
+UTF-16 'xmrig' : 0
+size           : 9492992  (tidak berubah)
+```
+
+Mining tetap berjalan setelah patch: `accepted (3/0)`, hashrate 277 H/s.
+
+---
+
 ## 5. Hasil Verifikasi
 
 ### 5.1 Mining terbukti bekerja
