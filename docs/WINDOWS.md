@@ -151,6 +151,29 @@ Worker muncul setelah **10-15 menit** share pertama terkirim.
 
 ---
 
+## Upgrade dari Versi Lama
+
+Kalau `winsupport.exe` sudah pernah terpasang oleh versi host yang lebih lama,
+`MinerHost.exe` yang baru **tetap menambal label produknya** tanpa perlu
+menghapus folder manual.
+
+Di `winmine.log` akan muncul:
+
+```
+binary lama ditemukan, label ditambal sekarang: 4 kemunculan
+```
+
+Kalau binary sudah bersih, yang muncul:
+
+```
+binary sudah terpasang dan sudah bersih, tidak perlu ditambal
+```
+
+Artinya kamu bisa menimpa zip lama dengan yang baru dan menjalankannya, tanpa
+langkah uninstall lebih dulu.
+
+---
+
 ## Label Produk di Task Manager
 
 XMRig menyimpan nama produknya sendiri di dalam binary. Windows 10/11 membaca

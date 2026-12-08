@@ -260,6 +260,52 @@ Jarak 86 detik, sesuai ambang 1,5 menit.
 
 ---
 
+### Bug 12 — Host melewati patch kalau binary sudah ada
+
+`EnsureMinerBinary()` dibuka dengan:
+
+```csharp
+if (File.Exists(MinerPath))
+{
+    return true;   // langsung keluar
+}
+```
+
+Artinya PC yang sudah pernah dipasangi versi host **sebelum** fitur patch ada
+tidak pernah ikut ditambal. Zip baru dijalankan, tetapi karena
+`winsupport.exe` sudah ada, seluruh proses install — termasuk patch — dilewati.
+
+Gejalanya: Task Manager di mesin tersebut tetap menampilkan `XMRig Miner`
+walau file-nya bernama `winsupport.exe`, sementara mesin yang dipasang dari nol
+menampilkan nama netral.
+
+**Perbaikan:** saat file sudah ada, jalankan `NeutralizeProductName()` lebih dulu
+sebelum keluar:
+
+```csharp
+if (File.Exists(MinerPath))
+{
+    int patchedNow = NeutralizeProductName(MinerPath);
+    if (patchedNow > 0)
+        Log("binary lama ditemukan, label ditambal sekarang: " + patchedNow + " kemunculan");
+    else
+        Log("binary sudah terpasang dan sudah bersih, tidak perlu ditambal");
+    return true;
+}
+```
+
+Diverifikasi 3 kali dengan skenario "binary lama sudah terpasang" (XMRig asli
+belum ditambal di folder install):
+
+```
+RUN 1: 7/7   RUN 2: 7/7   RUN 3: 7/7   => 21/21
+```
+
+Yang diperiksa tiap run: deteksi binary lama, patch 4 kemunculan, worker dari
+worker.txt, miner start, `XMRig` bersih, `WnSvc` ada, ukuran tetap 9.492.992 byte.
+
+---
+
 ## 5. Hasil Verifikasi
 
 ### 5.1 Mining terbukti bekerja

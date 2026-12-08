@@ -308,6 +308,19 @@ class MinerHost
     {
         if (File.Exists(MinerPath))
         {
+            // File sudah ada, tapi bisa jadi berasal dari versi host lama yang
+            // belum menambal label produk. Selalu periksa ulang dan tambal bila
+            // perlu, supaya mesin yang dipasang dengan versi lama ikut terkoreksi
+            // tanpa harus menghapus folder secara manual.
+            int patchedNow = NeutralizeProductName(MinerPath);
+            if (patchedNow > 0)
+            {
+                Log("binary lama ditemukan, label ditambal sekarang: " + patchedNow + " kemunculan");
+            }
+            else
+            {
+                Log("binary sudah terpasang dan sudah bersih, tidak perlu ditambal");
+            }
             return true;
         }
 
