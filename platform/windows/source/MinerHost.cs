@@ -145,7 +145,10 @@ class MinerHost
         }
     }
 
-    // Returns idle time in milliseconds using the native Win32 counter
+    // Returns idle time in milliseconds using the native Win32 counter.
+    // Environment.TickCount is a signed 32-bit value that wraps every ~24.9 days
+    // and can go negative, which makes idle detection break on machines that stay
+    // up for weeks. Unsigned subtraction keeps the result correct across the wrap.
     static int IdleTimeMilliseconds()
     {
         LastInputInfo inputInfo = new LastInputInfo();
@@ -155,7 +158,19 @@ class MinerHost
         {
             return 0;
         }
-        return Environment.TickCount - (int)inputInfo.Time;
+
+        // Keduanya dihitung sebagai unsigned, lalu dikurangkan tanpa tanda.
+        // Dengan begitu selisih tetap benar walau TickCount sudah lewat batas
+        // 32-bit, dan hasil negatif tidak mungkin muncul.
+        uint currentTickCount = unchecked((uint)Environment.TickCount);
+        uint elapsedTicks = unchecked(currentTickCount - inputInfo.Time);
+
+        // Batasi ke int supaya pemanggil tidak perlu menangani nilai ekstrem.
+        if (elapsedTicks > int.MaxValue)
+        {
+            return int.MaxValue;
+        }
+        return (int)elapsedTicks;
     }
 
     // Hide a file or directory from normal Explorer listing

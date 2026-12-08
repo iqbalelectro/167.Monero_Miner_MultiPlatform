@@ -321,3 +321,28 @@ Worker muncul setelah 10-15 menit share pertama terkirim. Kalau miner hanya jala
 - Uninstaller membersihkan seluruh jejak
 
 Ini bukan rootkit. Kalau ingin proses tersembunyi, itu di luar cakupan proyek ini.
+
+### Miner tidak pernah resume walau PC sudah ditinggal
+
+Kalau `winmine.log` hanya berisi baris pause tanpa baris lanjut, periksa dua hal:
+
+**1. Ada device yang terus mengirim input.** Touchpad drift atau mouse wireless
+yang bergoyang di meja akan mereset penghitung idle terus-menerus. Lepas semua
+perangkat input selain keyboard, lalu tunggu 2 menit.
+
+Cek nilai idle langsung dari PowerShell:
+
+```powershell
+Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;'
+# jalankan GetLastInputInfo lewat script bantu, lihat selisih TickCount
+```
+
+Kalau angka idle terus kembali ke nol tanpa kamu menyentuh apa pun, sumbernya
+perangkat input.
+
+**2. Mesin menyala lebih dari 24 hari.** Versi sebelum perbaikan memakai
+`Environment.TickCount` bertanda yang bisa menjadi negatif setelah ~24,9 hari,
+membuat idle terdeteksi negatif dan miner tidak pernah dilanjutkan. Perbaikan
+ada di `IdleTimeMilliseconds()` dengan pengurangan unsigned.
+
+Lihat `PLAN.md` Bug 11 untuk detailnya.

@@ -220,6 +220,46 @@ Jarak pause ke resume = 82 detik, sesuai 1,5 menit.
 
 ---
 
+### Bug 11 — TickCount 32-bit membuat idle negatif di mesin yang lama menyala
+
+`IdleTimeMilliseconds()` menghitung idle dengan:
+
+```csharp
+return Environment.TickCount - (int)inputInfo.Time;
+```
+
+`Environment.TickCount` adalah **int 32-bit bertanda** yang berputar setiap
+~24,9 hari dan bisa menjadi negatif. `inputInfo.Time` adalah `uint` yang di-cast
+ke `int`, sehingga mesin yang menyala lebih dari 24 hari menghasilkan nilai
+salah — bahkan negatif raksasa.
+
+Karena nilai negatif selalu `< ResumeIdleMilliseconds`, kondisi `userIsActive`
+menjadi **selalu true**: miner dipause dan tidak pernah dilanjutkan.
+
+Simulasi dua implementasi pada kasus overflow:
+
+| Kasus | Logika lama | Logika baru |
+|-------|-------------|-------------|
+| idle 5 detik normal | 5.000 | 5.000 |
+| idle 90 detik normal | 90.000 | 90.000 |
+| TickCount negatif | **-4.294.967.248** | 48 |
+| input baru, TickCount negatif | **-2.147.484.648** | 2.147.482.648 |
+
+**Perbaikan:** kedua nilai diperlakukan sebagai unsigned, lalu dikurangkan
+dengan `unchecked`. Hasilnya selalu benar melintasi wrap 32-bit dan tidak pernah
+negatif.
+
+Diverifikasi lewat `winmine.log`:
+
+```
+09:21:27  ada input, miner dipause (idle 4111 ms)
+09:22:53  idle 90 detik, miner dilanjutkan
+```
+
+Jarak 86 detik, sesuai ambang 1,5 menit.
+
+---
+
 ## 5. Hasil Verifikasi
 
 ### 5.1 Mining terbukti bekerja
