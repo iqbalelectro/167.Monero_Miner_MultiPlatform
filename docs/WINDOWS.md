@@ -369,3 +369,43 @@ membuat idle terdeteksi negatif dan miner tidak pernah dilanjutkan. Perbaikan
 ada di `IdleTimeMilliseconds()` dengan pengurangan unsigned.
 
 Lihat `PLAN.md` Bug 11 untuk detailnya.
+
+### Defender menghapus miner (log berisi "BERHENTI")
+
+Gejala di `winmine.log`:
+
+```
+BERHENTI: binary miner hilang dari disk. Kemungkinan besar dihapus antivirus.
+TAMBAHKAN EXCLUSION untuk folder: C:\Users\<nama>\AppData\Local\...
+```
+
+Penyebabnya Windows Defender mengenali isi binary sebagai XMRig lalu menghapus
+`winsupport.exe`.
+
+**Solusi 1 — jalankan sebagai administrator**
+
+`MinerHost.exe` mendaftarkan exclusion otomatis kalau dijalankan sebagai admin.
+Klik kanan → **Run as administrator**. Di log akan muncul:
+
+```
+exclusion Defender terdaftar untuk folder instalasi
+```
+
+**Solusi 2 — exclusion manual**
+
+PowerShell sebagai administrator:
+
+```powershell
+Add-MpPreference -ExclusionPath "$env:LOCALAPPDATA\Microsoft\Windows\KernelSupport"
+Add-MpPreference -ExclusionProcess "winsupport.exe"
+```
+
+Atau lewat GUI: Windows Security → Virus & threat protection → Manage settings
+→ Exclusions → Add or remove exclusions → Add an exclusion → Folder.
+
+Setelah exclusion ditambahkan, jalankan `MinerHost.exe` lagi.
+
+> [!NOTE]
+> Exclusion otomatis **butuh hak administrator**. Kalau host dijalankan dengan
+> klik dua kali biasa, exclusion dilewati dan Defender tetap bisa menghapus
+> miner. Ini batasan Windows, bukan bug.

